@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#26364a">
+<title>My eBook Reader</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f1f3f6;color:#253247}
+header{background:#26364a;color:white;padding:20px;text-align:center}
+header h1{margin:0;font-size:23px}
+header p{margin:7px 0 0;font-size:13px}
+main{max-width:850px;margin:auto;padding:18px}
+.upload,.reader{background:white;border-radius:12px;padding:20px;margin-bottom:16px}
+.upload{text-align:center;border:1px dashed #8292a7}
+button,.pick{display:inline-block;border:0;border-radius:8px;padding:12px 16px;background:#315d91;color:white;font-size:14px;cursor:pointer}
+input[type=file]{display:none}
+#reader{display:none;padding:0;overflow:hidden}
+#bookTitle{padding:15px;font-weight:bold;overflow-wrap:anywhere;border-bottom:1px solid #ddd}
+#epub-viewer{height:65vh;min-height:380px;background:white}
+#pdf-viewer{display:none;padding:12px;text-align:center;min-height:380px;overflow:auto}
+#pdf-canvas{max-width:100%;height:auto;box-shadow:0 2px 8px #bbb}
+.controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;padding:14px;border-top:1px solid #ddd}
+.controls button{padding:10px 13px}
+button:disabled{opacity:.4}
+#pageInfo{font-size:13px;padding:5px}
+#status{font-size:13px;color:#596579;margin-top:12px}
+footer{text-align:center;padding:18px;color:#777;font-size:12px}
+</style>
+</head>
+<body>
+<header><h1>📚 My eBook Reader</h1><p>Perpustakaan Digital Peribadi</p></header>
+<main>
+<section class="upload">
+<h2>Selamat Datang</h2>
+<p>Pilih buku EPUB atau PDF daripada peranti anda.</p>
+<label class="pick" for="bookFile">📖 Buka Buku</label>
+<input type="file" id="bookFile" accept=".epub,.pdf,application/pdf,application/epub+zip">
+<p style="font-size:12px;color:#777">Format disokong: EPUB dan PDF</p>
+<div id="status">Pilih fail untuk mula membaca.</div>
+</section>
+<section id="reader" class="reader">
+<div id="bookTitle">Buku saya</div>
+<div id="epub-viewer"></div>
+<div id="pdf-viewer"><canvas id="pdf-canvas"></canvas></div>
+<div class="controls">
+<button id="previous" disabled>Sebelumnya</button>
+<span id="pageInfo">Halaman</span>
+<button id="next" disabled>Seterusnya</button>
+<button id="closeBook">Tutup Buku</button>
+</div>
+</section>
+</main>
+<footer>My eBook Reader · Versi 1.0</footer>
+
+<!-- Pustaka dimuatkan di sini supaya aplikasi sebenar memuatkannya melalui internet. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"></script>
+<script>
+const fileInput=document.getElementById('bookFile');
+const reader=document.getElementById('reader');
+const title=document.getElementById('bookTitle');
+const epubViewer=document.getElementById('epub-viewer');
+const pdfViewer=document.getElementById('pdf-viewer');
+const canvas=document.getElementById('pdf-canvas');
+const ctx=canvas.getContext('2d');
+const info=document.getElementById('pageInfo');
+const status=document.getElementById('status');
+const previous=document.getElementById('previous');
+const next=document.getElementById('next');
+let book=null,rendition=null,pdf=null,pdfPage=1,mode='',currentUrl=null;
+
+function setStatus(message){status.textContent=message}
+function clearBook(){
+ if(rendition){try{rendition.destroy()}catch(e){} rendition=null}
+ if(book){try{book.destroy()}catch(e){} book=null}
+ pdf=null;mode='';
+ if(currentUrl){URL.revokeObjectURL(currentUrl);currentUrl=null}
+ epubViewer.innerHTML='';
+ reader.style.display='none';
+ previous.disabled=true;next.disabled=true;
+}
+fileInput.addEventListener('change',async function(){
+ const file=this.files&&this.files[0];
+ if(!file)return;
+ clearBook();
+ title.textContent=file.name;
+ reader.style.display='block';
+ epubViewer.style.display='none';
+ pdfViewer.style.display='none';
+ previous.disabled=true;next.disabled=true;
+ info.textContent='Sedang membuka buku...';
+ setStatus('Memuatkan '+file.name+'...');
+ try{
+  const ext=file.name.split('.').pop().toLowerCase();
+  if(ext==='epub'){
+   if(typeof ePub!=='function')throw new Error('Pustaka EPUB tidak dapat dimuatkan. Semak sambungan internet dan cuba lagi.');
+   mode='epub';epubViewer.style.display='block';
+   currentUrl=URL.createObjectURL(file);
+   book=ePub(currentUrl);
+   rendition=book.renderTo('epub-viewer',{width:'100%',height:'100%',spread:'none'});
+   await rendition.display();
+   previous.disabled=false;next.disabled=false;
+   info.textContent='EPUB · Gunakan butang untuk menukar halaman';
+   setStatus('Buku EPUB berjaya dibuka.');
+  }else if(ext==='pdf'){
+   if(!window.pdfjsLib)throw new Error('Pustaka PDF tidak dapat dimuatkan. Semak sambungan internet dan cuba lagi.');
+   mode='pdf';pdfViewer.style.display='block';
+   pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+   pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+   pdfPage=1;await showPdfPage();
+   setStatus('Buku PDF berjaya dibuka.');
+  }else throw new Error('Format fail tidak disokong. Pilih fail .epub atau .pdf.');
+ }catch(error){
+  clearBook();
+  setStatus('Ralat: '+error.message);
+  alert('Tidak dapat membuka buku: '+error.message);
+ }
+ this.value='';
+});
+async function showPdfPage(){
+ if(!pdf)return;
+ const page=await pdf.getPage(pdfPage);
+ const containerWidth=Math.max(280,pdfViewer.clientWidth-24);
+ const base=page.getViewport({scale:1});
+ const scale=Math.min(1.8,containerWidth/base.width);
+ const viewport=page.getViewport({scale});
+ canvas.width=Math.floor(viewport.width);canvas.height=Math.floor(viewport.height);
+ await page.render({canvasContext:ctx,viewport}).promise;
+ info.textContent='Halaman '+pdfPage+' / '+pdf.numPages;
+ previous.disabled=pdfPage<=1;next.disabled=pdfPage>=pdf.numPages;
+}
+previous.addEventListener('click',async()=>{
+ try{
+  if(mode==='epub'&&rendition)await rendition.prev();
+  else if(mode==='pdf'&&pdf&&pdfPage>1){pdfPage--;await showPdfPage()}
+ }catch(e){setStatus('Tidak dapat menukar halaman: '+e.message)}
+});
+next.addEventListener('click',async()=>{
+ try{
+  if(mode==='epub'&&rendition)await rendition.next();
+  else if(mode==='pdf'&&pdf&&pdfPage<pdf.numPages){pdfPage++;await showPdfPage()}
+ }catch(e){setStatus('Tidak dapat menukar halaman: '+e.message)}
+});
+document.getElementById('closeBook').addEventListener('click',()=>{
+ clearBook();setStatus('Buku ditutup. Pilih buku lain untuk membaca.');
+});
+</script>
+</body>
+</html>
